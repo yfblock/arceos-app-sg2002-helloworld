@@ -11,6 +11,7 @@ pub mod ssd1306;
 pub mod sts3215;
 pub mod utils;
 pub mod pwm_demo; 
+// pub mod wifi;
 
 use crate::utils::hexdump;
 use core::time::Duration;
@@ -57,6 +58,7 @@ fn main() {
     //
     // // 启动 PWM 输出
     // pwm7.start(PwmChannel::Channel3);
+    // wifi::init();
 
     gc4653::init();
 
