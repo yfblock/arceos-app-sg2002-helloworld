@@ -12,3 +12,4 @@ axplat-riscv64-sg2002 = { path = "../../axplat-riscv64-sg2002/", features = ["sm
 sg200x-bsp = { path = "../../../sg200x-bsp/" }
 dw_apb_uart = "0.1.0"
 # sg2002-wifi-driver = { path = "../../../sg2002-wifi-driver/driver/" }
+tock-registers = "0.9"

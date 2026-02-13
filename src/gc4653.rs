@@ -1,8 +1,12 @@
 use axstd::ptr;
+use axstd::sync::Mutex;
 use sg200x_bsp::gpio::{Direction, GPIO, GPIOPin, GPIOPort};
 use sg200x_bsp::i2c::{I2c, I2cInstance};
+use sg200x_bsp::mipirx::regs::csi0_regs;
+use sg200x_bsp::mipirx::{HdrMode, LaneMode, MipiRxDevAttr, RawDataType, SensorMode};
+use sg200x_bsp::mipirx::{MipiRx, MipiRxCsi};
 use sg200x_bsp::pinmux::{self, Pinmux};
-use axstd::sync::Mutex;
+use tock_registers::interfaces::Readable;
 
 const SNSR_I2C_ADDR: u8 = 0x29;
 const GC4653_CHIP_ID_ADDR_H: u16 = 0x03f0;
@@ -31,7 +35,7 @@ struct Clock {
 pub fn enable_clk() {
     unsafe {
         let r = 0x030028C4 as *mut u32;
-        let mut v= r.read_volatile();
+        let mut v = r.read_volatile();
         v &= !((0x3 << 8) | (0x3f) << 16);
         v |= (2 << 8) | (33 << 16);
         r.write_volatile(v);
@@ -73,7 +77,6 @@ pub fn init() {
         // 1. 写入 Sync Set
         // mmio_write(0x03002884 as *mut u32, clk.sync_set);
         mmio_write(0x03002884 as *mut u32, 0x24AAAAAB);
-
 
         // 2. 翻转 Sync SW 的第 0 位 (value ^= 0x01)
         mmio_toggle_bit(0x03002880 as *mut u32, 0);
@@ -122,10 +125,48 @@ pub fn init() {
     .unwrap();
     let sensor_id: u16 = u16::from_be_bytes(buf[..2].try_into().unwrap());
     linear_1440p30_init();
-    println!("sensor id: {:#x}", sensor_id);
-    let vi = sg200x_bsp::vi::Vi::new(sg200x_bsp::vi::ViDevno::Vi2);
-    // 配置文件: /home/yfblock/Code/chenloong/LicheeRV-Nano-Build/osdrv/interdrv/v2/cif/chip/mars/drv/cif_drv.c
+    write_default_regs();
+    let mut mipirx = unsafe { MipiRx::new() };
+    mipirx.reset(0);
+    // 配置设备属性
+    let attr = MipiRxDevAttr {
+        devno: 0,
+        sensor_mode: SensorMode::Csi,
+        lane_mode: LaneMode::Lane4,
+        data_type: RawDataType::Raw10,
+        hdr_mode: HdrMode::None,
+        lane_id: [0, 1, 2, 3],
+        clk_lane_sel: 0,
+        pn_swap: [false; 5],
+        img_width: 1920,
+        img_height: 1080,
+    };
 
+    mipirx.configure(&attr).unwrap();
+
+    // 使能接收
+    mipirx.enable(0);
+
+    // MAC TOP:
+    let mipirxcsi = MipiRxCsi::new(0).unwrap();
+    println!("mipirx csi: {:#x?}", mipirxcsi.regs.reg_00.get());
+    println!("mipirx csi reg14: {:#x?}", mipirxcsi.regs.reg_14.get());
+    println!("mipirx csi reg18: {:#x?}", mipirxcsi.regs.reg_18.get());
+    println!("mipirx csi reg40: {:#x?}", mipirxcsi.regs.reg_40.get());
+
+    let addr = 0x0A0C2000 as *mut u32;
+    let addr1 = 0x0A0C4000 as *mut u32;
+    unsafe {
+        addr.write_volatile(addr.read_volatile() | (1 << 4) | 0x1);
+        println!("value: {:#x}", addr.read_volatile());
+        println!("value1: {:#x}", addr1.read_volatile());
+    }
+    loop {
+        // println!("GC4653 init start: {:#x?}", mipirx.get_interrupt_status(0));
+    }
+    println!("sensor id: {:#x}", sensor_id);
+    // let vi = sg200x_bsp::vi::Vi::new(sg200x_bsp::vi::ViDevno::Vi2);
+    // 配置文件: /home/yfblock/Code/chenloong/LicheeRV-Nano-Build/osdrv/interdrv/v2/cif/chip/mars/drv/cif_drv.c
 }
 
 pub fn gc4653_write_register(reg_addr: u16, val: u8) {
@@ -300,8 +341,7 @@ pub fn linear_1440p30_init() {
     gc4653_write_register(0x0317, 0x00);
     gc4653_write_register(0x0a67, 0x00);
 
-    gc4653_write_register(0x0000, 0x00);  // end flag
-
+    gc4653_write_register(0x0000, 0x00); // end flag
 }
 
 pub fn standby() {
